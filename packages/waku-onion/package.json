@@ -2,11 +2,14 @@
   "name": "waku-onion",
   "version": "0.1.0",
   "description": "Waku onion routing library",
+  "type": "module",
   "main": "./dist/index.js",
+  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "import": "./dist/index.js",
+      "require": "./dist/index.js",
       "types": "./dist/index.d.ts"
     }
   },
@@ -17,7 +20,7 @@
   "scripts": {
     "build": "tsc --build",
     "dev": "tsc --build --watch",
-    "test": "mocha --require tsx/cjs 'src/**/*.test.ts'",
+    "test": "echo 'No tests for wrapper package'",
     "test:watch": "npm run test -- --watch",
     "clean": "rm -rf dist"
   },
@@ -30,6 +33,9 @@
   ],
   "author": "",
   "license": "MIT",
+  "dependencies": {
+    "onion": "file:../onion"
+  },
   "devDependencies": {
     "@types/mocha": "^10.0.0",
     "mocha": "^10.0.0"

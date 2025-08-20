@@ -33,6 +33,32 @@ This is the `waku-onion` project - a TypeScript monorepo implementing Waku onion
 ### Cleanup
 - `npm run clean` - Clean build artifacts from all packages
 
+## Repository Structure
+
+```
+waku-onion/
+├── packages/                     # Monorepo packages
+│   ├── waku-onion/              # Core library package
+│   │   ├── src/
+│   │   │   ├── index.ts         # Main library exports
+│   │   │   └── index.test.ts    # Library tests
+│   │   ├── package.json         # Library package config
+│   │   └── tsconfig.json        # Library TypeScript config
+│   └── waku-onion-server/       # WebSocket/REST server package
+│       ├── src/
+│       │   ├── index.ts         # Server implementation
+│       │   └── index.test.ts    # Server tests
+│       ├── package.json         # Server package config
+│       └── tsconfig.json        # Server TypeScript config
+├── package.json                 # Root workspace configuration
+├── tsconfig.json               # Root TypeScript configuration
+├── .eslintrc.json              # ESLint configuration
+├── .prettierrc.json            # Prettier configuration
+├── .gitignore                  # Git ignore rules
+├── README.md                   # Project readme
+└── CLAUDE.md                   # This file
+```
+
 ## Architecture
 
 ### Library Package (`packages/waku-onion`)

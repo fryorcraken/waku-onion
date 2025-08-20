@@ -19,6 +19,7 @@
     "allowSyntheticDefaultImports": true
   },
   "references": [
+    { "path": "./packages/onion" },
     { "path": "./packages/waku-onion" },
     { "path": "./packages/waku-onion-server" }
   ],

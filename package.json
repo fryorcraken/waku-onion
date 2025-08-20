@@ -2,6 +2,7 @@
   "name": "waku-onion-workspace",
   "version": "1.0.0",
   "description": "Waku onion routing implementation with WebSocket interface",
+  "type": "module",
   "private": true,
   "workspaces": [
     "packages/*"

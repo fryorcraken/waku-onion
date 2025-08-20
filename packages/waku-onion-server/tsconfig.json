@@ -8,6 +8,7 @@
   "include": ["src/**/*"],
   "exclude": ["dist", "**/*.test.ts", "**/*.spec.ts"],
   "references": [
+    { "path": "../onion" },
     { "path": "../waku-onion" }
   ]
 }

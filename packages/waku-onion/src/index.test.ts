@@ -3,6 +3,7 @@ import { strict as assert } from 'assert';
 import {
   OnionEncoder,
   OnionDecoder,
+  OnionForwardingEncoder,
   OnionUtils,
   OnionLayer,
   OnionCrypto,
@@ -180,7 +181,9 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
 
   it('should encode message with multiple layers', async () => {
     const route = { layers, destination: 'destination' };
+    const originalPayload = 'Multi-layer test message';
 
+    // Origin creates the fully encrypted message
     const encoder = new OnionEncoder(
       'test/content/topic',
       mockRoutingInfo,
@@ -188,7 +191,7 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
     );
 
     const originalMessage: IMessage = {
-      payload: new TextEncoder().encode('Multi-layer test message'),
+      payload: new TextEncoder().encode(originalPayload),
       timestamp: new Date(),
     };
 
@@ -196,35 +199,98 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
     const wireBytes = await encoder.toWire(originalMessage);
     assert(wireBytes);
 
-    // Verify the message was encoded
-    const protoObj = await encoder.toProtoObj(originalMessage);
-    assert(protoObj);
-    assert(protoObj.payload);
-
-    // The payload should be encrypted and different from the original
-    assert.notDeepEqual(protoObj.payload, originalMessage.payload);
-
-    // Create decoders for each layer
+    // === Node 1 receives and processes the message ===
     const decoder1 = new OnionDecoder(
       'test/content/topic',
       'test-topic',
       keyPair1.privateKey
     );
+
+    // Node 1 receives the wire message and tries to decode
+    const protoObj1 = await decoder1.fromWireToProtoObj(wireBytes);
+    assert(protoObj1, 'Node 1 should be able to parse wire format');
+
+    // Node 1 decrypts its layer
+    const decodedMessage1 = await decoder1.fromProtoObj(
+      'test-topic',
+      protoObj1
+    );
+    assert(decodedMessage1, 'Node 1 should successfully decrypt its layer');
+
+    // After node1 decrypts, the payload is still encrypted for the remaining nodes
+    // Node 1 needs to forward this partially decrypted message
+    // In real implementation, node1 would create a ForwardingEncoder here
+    const forwardingEncoder1 = new OnionForwardingEncoder(
+      'test/content/topic',
+      mockRoutingInfo,
+      layers[0],
+      'node2'
+    );
+
+    // Forward the partially decrypted message
+    const wireBytes2 = await forwardingEncoder1.toWire({
+      payload: decodedMessage1.payload,
+      timestamp: decodedMessage1.timestamp,
+    });
+    assert(wireBytes2, 'Node 1 should create forward message');
+
+    // === Node 2 receives and processes the message ===
     const decoder2 = new OnionDecoder(
       'test/content/topic',
       'test-topic',
       keyPair2.privateKey
     );
+
+    // Node 2 receives the forwarded message
+    const protoObj2 = await decoder2.fromWireToProtoObj(wireBytes2);
+    assert(protoObj2, 'Node 2 should be able to parse wire format');
+
+    // Node 2 decrypts its layer
+    const decodedMessage2 = await decoder2.fromProtoObj(
+      'test-topic',
+      protoObj2
+    );
+    assert(decodedMessage2, 'Node 2 should successfully decrypt its layer');
+
+    // Node 2 forwards to node 3
+    const forwardingEncoder2 = new OnionForwardingEncoder(
+      'test/content/topic',
+      mockRoutingInfo,
+      layers[1],
+      'node3'
+    );
+
+    const wireBytes3 = await forwardingEncoder2.toWire({
+      payload: decodedMessage2.payload,
+      timestamp: decodedMessage2.timestamp,
+    });
+    assert(wireBytes3, 'Node 2 should create forward message');
+
+    // === Node 3 receives and processes the message ===
     const decoder3 = new OnionDecoder(
       'test/content/topic',
       'test-topic',
       keyPair3.privateKey
     );
 
-    // Each decoder can decrypt its own layer
-    assert(decoder1);
-    assert(decoder2);
-    assert(decoder3);
+    // Node 3 receives the forwarded message
+    const protoObj3 = await decoder3.fromWireToProtoObj(wireBytes3);
+    assert(protoObj3, 'Node 3 should be able to parse wire format');
+
+    // Node 3 decrypts the final layer
+    const decodedMessage3 = await decoder3.fromProtoObj(
+      'test-topic',
+      protoObj3
+    );
+    assert(decodedMessage3, 'Node 3 should successfully decrypt its layer');
+
+    // Now the payload should be fully decrypted and match the original
+    const decryptedText = new TextDecoder().decode(decodedMessage3.payload);
+    assert.equal(
+      decryptedText,
+      originalPayload,
+      'After all layers are decrypted, payload should match the original'
+    );
   });
 
   it('should reject message with wrong content topic', async () => {
@@ -285,6 +351,83 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
 
     const decodedMessage = await decoder.fromProtoObj('test-topic', protoObj);
     assert.equal(decodedMessage, undefined); // Should fail silently
+  });
+
+  it('should fail if nodes try to decrypt out of order', async () => {
+    const route = { layers, destination: 'destination' };
+    const originalPayload = 'Test message';
+
+    const encoder = new OnionEncoder(
+      'test/content/topic',
+      mockRoutingInfo,
+      route
+    );
+
+    const originalMessage: IMessage = {
+      payload: new TextEncoder().encode(originalPayload),
+    };
+
+    const wireBytes = await encoder.toWire(originalMessage);
+    assert(wireBytes);
+
+    // Node 2 tries to decrypt first (wrong - should be node 1)
+    const decoder2 = new OnionDecoder(
+      'test/content/topic',
+      'test-topic',
+      keyPair2.privateKey
+    );
+
+    const protoObj2 = await decoder2.fromWireToProtoObj(wireBytes);
+    assert(protoObj2);
+
+    const decodedMessage2 = await decoder2.fromProtoObj(
+      'test-topic',
+      protoObj2
+    );
+    assert.equal(
+      decodedMessage2,
+      undefined,
+      "Node 2 should not be able to decrypt when it's not its turn"
+    );
+
+    // Node 3 tries to decrypt first (wrong - should be node 1)
+    const decoder3 = new OnionDecoder(
+      'test/content/topic',
+      'test-topic',
+      keyPair3.privateKey
+    );
+
+    const protoObj3 = await decoder3.fromWireToProtoObj(wireBytes);
+    assert(protoObj3);
+
+    const decodedMessage3 = await decoder3.fromProtoObj(
+      'test-topic',
+      protoObj3
+    );
+    assert.equal(
+      decodedMessage3,
+      undefined,
+      "Node 3 should not be able to decrypt when it's not its turn"
+    );
+
+    // But node 1 should still work
+    const decoder1 = new OnionDecoder(
+      'test/content/topic',
+      'test-topic',
+      keyPair1.privateKey
+    );
+
+    const protoObj1 = await decoder1.fromWireToProtoObj(wireBytes);
+    assert(protoObj1);
+
+    const decodedMessage1 = await decoder1.fromProtoObj(
+      'test-topic',
+      protoObj1
+    );
+    assert(
+      decodedMessage1,
+      'Node 1 should be able to decrypt as the first node'
+    );
   });
 });
 

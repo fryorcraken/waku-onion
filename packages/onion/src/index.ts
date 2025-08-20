@@ -1,6 +1,6 @@
 /**
  * Waku Onion Routing Library
- * 
+ *
  * This library provides onion routing functionality for Waku protocol.
  */
 

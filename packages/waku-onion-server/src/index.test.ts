@@ -2,18 +2,23 @@ import { describe, it, before, after } from 'mocha';
 import { strict as assert } from 'assert';
 import { Socket } from 'net';
 import { OnionTCPServer } from './index.js';
+import { OnionCrypto } from 'waku-onion';
 import type { IRoutingInfo } from '@waku/interfaces';
 
 describe('Onion TCP Server', () => {
   const PORT = 3001;
   let server: OnionTCPServer;
 
+  // Generate proper crypto keys for testing
+  const keyPair1 = OnionCrypto.generateKeyPair();
+  const keyPair2 = OnionCrypto.generateKeyPair();
+
   const testConfig = {
-    nodeId: 'test-node',
+    nodeId: 'relay1', // This node acts as relay1 in the route
     destination: 'test-destination',
     layers: [
-      { nodeId: 'relay1', publicKey: 'key1' },
-      { nodeId: 'relay2', publicKey: 'key2' },
+      { nodeId: 'relay1', publicKey: keyPair1.publicKey },
+      { nodeId: 'relay2', publicKey: keyPair2.publicKey },
     ],
     contentTopic: '/test/1/messages/proto',
     routingInfo: {
@@ -21,11 +26,7 @@ describe('Onion TCP Server', () => {
       clusterId: 1,
       shardId: 0,
     } as IRoutingInfo,
-    privateKeys: {
-      relay1: 'key1',
-      relay2: 'key2',
-    },
-    ephemeral: false,
+    privateKey: keyPair1.privateKey, // Use relay1's private key
   };
 
   before(async () => {
@@ -50,7 +51,7 @@ describe('Onion TCP Server', () => {
 
       if (response.type === 'status') {
         assert.equal(response.data.configured, true);
-        assert.equal(response.data.nodeId, 'test-node');
+        assert.equal(response.data.nodeId, 'relay1');
         assert.equal(response.data.destination, 'test-destination');
         assert.equal(response.data.layerCount, 2);
 
@@ -137,7 +138,7 @@ describe('Onion TCP Server', () => {
           client.write(JSON.stringify({ type: 'status' }));
         } else if (statusCount === 2) {
           assert.equal(response.data.configured, true);
-          assert.equal(response.data.nodeId, 'test-node');
+          assert.equal(response.data.nodeId, 'relay1');
           client.destroy();
           done();
         }
@@ -189,7 +190,7 @@ describe('Onion TCP Server', () => {
     const status = server.getStatus();
 
     assert.equal(status.configured, true);
-    assert.equal(status.nodeId, 'test-node');
+    assert.equal(status.nodeId, 'relay1');
     assert.equal(status.destination, 'test-destination');
     assert.equal(status.layerCount, 2);
     assert.equal(status.contentTopic, '/test/1/messages/proto');

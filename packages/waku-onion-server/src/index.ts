@@ -6,6 +6,7 @@ import {
   OnionEncoder,
   OnionDecoder,
   OnionUtils,
+  OnionCrypto,
 } from 'waku-onion';
 import type { IMessage, IRoutingInfo } from '@waku/interfaces';
 
@@ -16,15 +17,14 @@ interface OnionNodeConfig {
   layers: OnionLayer[];
   contentTopic: string;
   routingInfo: IRoutingInfo;
-  privateKeys: Record<string, string>;
-  ephemeral?: boolean;
+  privateKey: string; // This node's private key
 }
 
 // Message types for TCP protocol
 interface TCPMessage {
   type: 'accept' | 'forward';
   payload: Uint8Array;
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -56,20 +56,26 @@ export class OnionTCPServer extends EventEmitter {
   configure(config: OnionNodeConfig): void {
     this.config = config;
 
-    // Create the onion route and encoder/decoder pair
-    const result = OnionUtils.createRoute(
+    // Create the onion route
+    this.routeId = this.wakuOnion.createRoute(
       config.destination,
-      config.layers,
-      config.contentTopic,
-      config.routingInfo,
-      config.privateKeys,
-      config.ephemeral || false,
-      this.wakuOnion
+      config.layers
     );
+    const route = this.wakuOnion.getRoute(this.routeId)!;
 
-    this.routeId = result.routeId;
-    this.encoder = result.encoder;
-    this.decoder = result.decoder;
+    // Create encoder
+    this.encoder = OnionEncoder.create({
+      contentTopic: config.contentTopic,
+      routingInfo: config.routingInfo,
+      route,
+    });
+
+    // Create decoder with private key
+    this.decoder = OnionUtils.createDecoder(
+      config.contentTopic,
+      config.routingInfo.pubsubTopic,
+      config.privateKey
+    );
 
     console.log(
       `Onion node configured: ${config.nodeId} -> ${config.destination}`
@@ -265,7 +271,7 @@ export class OnionTCPServer extends EventEmitter {
   private async handleTCPMessage(socket: Socket, data: Buffer): Promise<void> {
     try {
       // Try to parse as JSON first (for control messages)
-      let message: any;
+      let message: unknown;
       try {
         message = JSON.parse(data.toString());
       } catch {
@@ -279,14 +285,13 @@ export class OnionTCPServer extends EventEmitter {
       }
 
       // Handle control messages
-      switch (message.type) {
+      const msg = message as { type?: string; payload?: string };
+      switch (msg.type) {
         case 'accept': {
-          if (!message.payload) {
+          if (!msg.payload) {
             throw new Error('No payload provided');
           }
-          const payload = new Uint8Array(
-            Buffer.from(message.payload, 'base64')
-          );
+          const payload = new Uint8Array(Buffer.from(msg.payload, 'base64'));
           const success = await this.acceptPayload(payload);
           this.sendTCPResponse(socket, {
             type: 'accept_result',
@@ -318,7 +323,7 @@ export class OnionTCPServer extends EventEmitter {
     }
   }
 
-  private sendTCPResponse(socket: Socket, response: any): void {
+  private sendTCPResponse(socket: Socket, response: unknown): void {
     try {
       const data = JSON.stringify(response) + '\n';
       socket.write(data);
@@ -343,18 +348,22 @@ export class OnionTCPServer extends EventEmitter {
 // Default server instance
 const server = new OnionTCPServer();
 
+// Generate default crypto keys if not provided via environment
+const defaultKeyPair1 = OnionCrypto.generateKeyPair();
+const defaultKeyPair2 = OnionCrypto.generateKeyPair();
+
 // Configuration from environment variables or defaults
 const defaultConfig: OnionNodeConfig = {
-  nodeId: process.env.NODE_ID || 'onion-node-1',
+  nodeId: process.env.NODE_ID || 'relay-1', // Default to relay-1
   destination: process.env.DESTINATION || 'destination-node',
   layers: [
     {
       nodeId: process.env.LAYER1_NODE || 'relay-1',
-      publicKey: process.env.LAYER1_KEY || 'key1',
+      publicKey: process.env.LAYER1_KEY || defaultKeyPair1.publicKey,
     },
     {
       nodeId: process.env.LAYER2_NODE || 'relay-2',
-      publicKey: process.env.LAYER2_KEY || 'key2',
+      publicKey: process.env.LAYER2_KEY || defaultKeyPair2.publicKey,
     },
   ],
   contentTopic: process.env.CONTENT_TOPIC || '/waku-onion/1/messages/proto',
@@ -363,13 +372,7 @@ const defaultConfig: OnionNodeConfig = {
     clusterId: parseInt(process.env.CLUSTER_ID || '1', 10),
     shardId: parseInt(process.env.SHARD_ID || '0', 10),
   },
-  privateKeys: {
-    [process.env.LAYER1_NODE || 'relay-1']:
-      process.env.LAYER1_PRIVATE || 'key1',
-    [process.env.LAYER2_NODE || 'relay-2']:
-      process.env.LAYER2_PRIVATE || 'key2',
-  },
-  ephemeral: process.env.EPHEMERAL === 'true',
+  privateKey: process.env.PRIVATE_KEY || defaultKeyPair1.privateKey, // Use relay-1's private key
 };
 
 // Configure and start server

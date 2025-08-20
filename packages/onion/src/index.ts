@@ -14,38 +14,76 @@ export interface OnionRoute {
   destination: string;
 }
 
-// Crypto utilities for onion routing
+import { encrypt, decrypt, PrivateKey, PublicKey } from 'eciesjs';
+
+// Crypto utilities for onion routing using ECIES
 export class OnionCrypto {
   /**
-   * Encrypt payload for a specific layer
+   * Generate a new key pair for onion routing
    */
-  static async encryptLayer(
-    payload: Uint8Array,
-    publicKey: string
-  ): Promise<Uint8Array> {
-    // Simple XOR encryption for demo - replace with proper crypto
-    const keyBytes = new TextEncoder().encode(publicKey);
-    const encrypted = new Uint8Array(payload.length);
-    for (let i = 0; i < payload.length; i++) {
-      encrypted[i] = payload[i] ^ keyBytes[i % keyBytes.length];
-    }
-    return encrypted;
+  static generateKeyPair(): { publicKey: string; privateKey: string } {
+    const privateKey = new PrivateKey();
+    const publicKey = privateKey.publicKey;
+    return {
+      publicKey: publicKey.toHex(),
+      privateKey: privateKey.toHex(),
+    };
   }
 
   /**
-   * Decrypt payload for a specific layer
+   * Encrypt payload for a specific layer using ECIES
+   */
+  static async encryptLayer(
+    payload: Uint8Array,
+    publicKeyHex: string
+  ): Promise<Uint8Array> {
+    try {
+      const publicKey = PublicKey.fromHex(publicKeyHex);
+      const encrypted = encrypt(publicKey.toHex(), payload);
+      return new Uint8Array(encrypted);
+    } catch (error) {
+      throw new Error(`Failed to encrypt layer: ${error}`);
+    }
+  }
+
+  /**
+   * Decrypt payload for a specific layer using ECIES
    */
   static async decryptLayer(
     encrypted: Uint8Array,
-    privateKey: string
+    privateKeyHex: string
   ): Promise<Uint8Array> {
-    // Simple XOR decryption for demo - replace with proper crypto
-    const keyBytes = new TextEncoder().encode(privateKey);
-    const decrypted = new Uint8Array(encrypted.length);
-    for (let i = 0; i < encrypted.length; i++) {
-      decrypted[i] = encrypted[i] ^ keyBytes[i % keyBytes.length];
+    try {
+      const privateKey = PrivateKey.fromHex(privateKeyHex);
+      const decrypted = decrypt(privateKey.toHex(), encrypted);
+      return new Uint8Array(decrypted);
+    } catch (error) {
+      throw new Error(`Failed to decrypt layer: ${error}`);
     }
-    return decrypted;
+  }
+
+  /**
+   * Validate that a public key is valid
+   */
+  static isValidPublicKey(publicKeyHex: string): boolean {
+    try {
+      PublicKey.fromHex(publicKeyHex);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Validate that a private key is valid
+   */
+  static isValidPrivateKey(privateKeyHex: string): boolean {
+    try {
+      PrivateKey.fromHex(privateKeyHex);
+      return true;
+    } catch {
+      return false;
+    }
   }
 }
 

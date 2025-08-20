@@ -20,18 +20,21 @@ export interface IOnionMessage extends IMessage {
 }
 
 /**
- * OnionEncoder implements IEncoder to wrap messages in onion routing layers
- * Each encoder is bound to a single onion route
+ * OnionEncoder - encodes for the full route and performs all encryption layers
+ * Used at the origin of the onion route
  */
 export class OnionEncoder implements IEncoder {
+  public ephemeral: boolean = false;
   private route: OnionRoute;
 
   constructor(
     public contentTopic: string,
-    public ephemeral: boolean,
     public routingInfo: IRoutingInfo,
     route: OnionRoute
   ) {
+    if (!route.layers || route.layers.length === 0) {
+      throw new Error('OnionEncoder requires a route with at least one layer');
+    }
     this.route = route;
   }
 
@@ -52,13 +55,13 @@ export class OnionEncoder implements IEncoder {
   }
 
   /**
-   * Converts message to proto object with onion layers applied
+   * Converts message to proto object with all onion layers applied
    */
   async toProtoObj(message: IMessage): Promise<IProtoMessage | undefined> {
     try {
       let payload = message.payload;
 
-      // Apply onion layers (encrypt from innermost to outermost)
+      // Apply all onion layers (encrypt from innermost to outermost)
       for (let i = this.route.layers.length - 1; i >= 0; i--) {
         const layer = this.route.layers[i];
         payload = await OnionCrypto.encryptLayer(payload, layer.publicKey);
@@ -73,7 +76,7 @@ export class OnionEncoder implements IEncoder {
           : undefined,
         meta: this.createOnionMeta(),
         rateLimitProof: message.rateLimitProof,
-        ephemeral: this.ephemeral,
+        ephemeral: false,
       };
 
       return protoMessage;
@@ -106,12 +109,9 @@ export class OnionEncoder implements IEncoder {
   /**
    * Factory function to create an OnionEncoder
    */
-  static create(
-    options: EncoderOptions & { route: OnionRoute }
-  ): OnionEncoder {
+  static create(options: EncoderOptions & { route: OnionRoute }): OnionEncoder {
     return new OnionEncoder(
       options.contentTopic,
-      options.ephemeral || false,
       options.routingInfo,
       options.route
     );
@@ -119,21 +119,117 @@ export class OnionEncoder implements IEncoder {
 }
 
 /**
- * OnionDecoder implements IDecoder to unwrap onion routing layers
- * Each decoder is bound to a single onion route
+ * Forwarding Encoder - only contains context of one layer, doesn't perform encryption
+ * Used by intermediate nodes in the onion route
+ */
+export class OnionForwardingEncoder implements IEncoder {
+  public ephemeral: boolean = false;
+  private layer: OnionLayer;
+  private nextHop: string;
+
+  constructor(
+    public contentTopic: string,
+    public routingInfo: IRoutingInfo,
+    layer: OnionLayer,
+    nextHop: string
+  ) {
+    this.layer = layer;
+    this.nextHop = nextHop;
+  }
+
+  public get pubsubTopic(): PubsubTopic {
+    return this.routingInfo.pubsubTopic;
+  }
+
+  /**
+   * Converts message to wire format (no encryption, just forwarding)
+   */
+  async toWire(message: IMessage): Promise<Uint8Array | undefined> {
+    const protoObj = await this.toProtoObj(message);
+    if (!protoObj) return undefined;
+
+    // Serialize the proto object to bytes
+    const serialized = this.serializeProtoMessage(protoObj);
+    return serialized;
+  }
+
+  /**
+   * Converts message to proto object (no encryption, just pass through)
+   */
+  async toProtoObj(message: IMessage): Promise<IProtoMessage | undefined> {
+    try {
+      const protoMessage: IProtoMessage = {
+        payload: message.payload, // No encryption at forwarding level
+        contentTopic: this.contentTopic,
+        version: 1,
+        timestamp: message.timestamp
+          ? BigInt(message.timestamp.getTime())
+          : undefined,
+        meta: this.createForwardingMeta(),
+        rateLimitProof: message.rateLimitProof,
+        ephemeral: false,
+      };
+
+      return protoMessage;
+    } catch (error) {
+      console.error('Error creating forwarding message:', error);
+      return undefined;
+    }
+  }
+
+  private createForwardingMeta(): Uint8Array {
+    const meta = {
+      nodeId: this.layer.nodeId,
+      nextHop: this.nextHop,
+      forwarding: true,
+    };
+    return new TextEncoder().encode(JSON.stringify(meta));
+  }
+
+  private serializeProtoMessage(proto: IProtoMessage): Uint8Array {
+    // Simple serialization - in production, use proper protobuf serialization
+    const serializable = {
+      ...proto,
+      timestamp: proto.timestamp?.toString(),
+      payload: Array.from(proto.payload),
+      meta: proto.meta ? Array.from(proto.meta) : undefined,
+    };
+    const jsonStr = JSON.stringify(serializable);
+    return new TextEncoder().encode(jsonStr);
+  }
+
+  /**
+   * Factory function to create an OnionForwardingEncoder
+   */
+  static create(
+    contentTopic: string,
+    routingInfo: IRoutingInfo,
+    layer: OnionLayer,
+    nextHop: string
+  ): OnionForwardingEncoder {
+    return new OnionForwardingEncoder(
+      contentTopic,
+      routingInfo,
+      layer,
+      nextHop
+    );
+  }
+}
+
+/**
+ * OnionDecoder implements IDecoder to unwrap one onion routing layer
+ * Attempts to decrypt any message passed with its private key
+ * Fails silently if unable to decrypt
  */
 export class OnionDecoder implements IDecoder<IDecodedMessage> {
-  private route: OnionRoute;
-  private privateKeys: Map<string, string> = new Map();
+  protected privateKey: string;
 
   constructor(
     public contentTopic: string,
     public pubsubTopic: PubsubTopic,
-    route: OnionRoute,
-    privateKeys: Record<string, string> = {}
+    privateKey: string
   ) {
-    this.route = route;
-    this.privateKeys = new Map(Object.entries(privateKeys));
+    this.privateKey = privateKey;
   }
 
   /**
@@ -156,13 +252,14 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
 
       return protoMessage;
     } catch (error) {
-      console.error('Error deserializing proto message:', error);
+      // Silently fail if unable to deserialize
       return undefined;
     }
   }
 
   /**
-   * Converts proto object to decoded message with onion layers peeled
+   * Converts proto object to decoded message with onion layer peeled
+   * Returns undefined if unable to decrypt or content topic doesn't match
    */
   async fromProtoObj(
     pubsubTopic: string,
@@ -174,24 +271,14 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
         return undefined;
       }
 
-      // Extract onion metadata
-      const meta = this.parseOnionMeta(proto.meta);
-      if (!meta || meta.destination !== this.route.destination) {
-        return undefined;
-      }
-
       let payload = proto.payload;
 
-      // Peel onion layers (decrypt from outermost to innermost)
-      for (let i = 0; i < this.route.layers.length; i++) {
-        const layer = this.route.layers[i];
-        const privateKey = this.privateKeys.get(layer.nodeId);
-
-        if (!privateKey) {
-          throw new Error(`Private key not found for node ${layer.nodeId}`);
-        }
-
-        payload = await OnionCrypto.decryptLayer(payload, privateKey);
+      // Attempt to decrypt the layer
+      try {
+        payload = await OnionCrypto.decryptLayer(payload, this.privateKey);
+      } catch (error) {
+        // Silently fail if decryption fails - this message is not for this node
+        return undefined;
       }
 
       const decodedMessage: IDecodedMessage = {
@@ -209,22 +296,8 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
 
       return decodedMessage;
     } catch (error) {
-      console.error('Error decoding onion message:', error);
+      // Silently fail if any error occurs
       return undefined;
-    }
-  }
-
-  private parseOnionMeta(metaBytes: Uint8Array | undefined): {
-    layerCount: number;
-    destination: string;
-  } | null {
-    if (!metaBytes) return null;
-
-    try {
-      const metaStr = new TextDecoder().decode(metaBytes);
-      return JSON.parse(metaStr);
-    } catch {
-      return null;
     }
   }
 
@@ -234,10 +307,9 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
   static create(
     contentTopic: string,
     pubsubTopic: PubsubTopic,
-    route: OnionRoute,
-    privateKeys: Record<string, string> = {}
+    privateKey: string
   ): OnionDecoder {
-    return new OnionDecoder(contentTopic, pubsubTopic, route, privateKeys);
+    return new OnionDecoder(contentTopic, pubsubTopic, privateKey);
   }
 }
 
@@ -246,41 +318,56 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
  */
 export class OnionUtils {
   /**
-   * Create an encoder/decoder pair for a given onion route
+   * Create an encoder and multiple decoders for a given onion route
+   * Each decoder corresponds to one layer in the route
    */
-  static createEncoderDecoder(
+  static createEncoderDecoders(
     route: OnionRoute,
     contentTopic: string,
     routingInfo: IRoutingInfo,
-    privateKeys: Record<string, string> = {},
-    ephemeral = false
+    privateKeys: Record<string, string> = {}
   ): {
     encoder: OnionEncoder;
-    decoder: OnionDecoder;
+    decoders: OnionDecoder[];
   } {
     const encoder = OnionEncoder.create({
       contentTopic,
       routingInfo,
-      ephemeral,
       route,
     });
 
-    const decoder = OnionDecoder.create(
-      contentTopic,
-      routingInfo.pubsubTopic,
-      route,
-      privateKeys
-    );
+    const decoders = route.layers.map((layer) => {
+      const privateKey = privateKeys[layer.nodeId];
+      if (!privateKey) {
+        throw new Error(`Private key not found for node ${layer.nodeId}`);
+      }
+      return OnionDecoder.create(
+        contentTopic,
+        routingInfo.pubsubTopic,
+        privateKey
+      );
+    });
 
     return {
       encoder,
-      decoder,
+      decoders,
     };
   }
 
   /**
-   * Create a new onion route and return encoder/decoder pair
-   * @deprecated Use createEncoderDecoder with manually created route instead
+   * Create a single decoder with a private key
+   */
+  static createDecoder(
+    contentTopic: string,
+    pubsubTopic: PubsubTopic,
+    privateKey: string
+  ): OnionDecoder {
+    return OnionDecoder.create(contentTopic, pubsubTopic, privateKey);
+  }
+
+  /**
+   * Create a new onion route and return encoder/decoders
+   * @deprecated Use createEncoderDecoders with manually created route instead
    */
   static createRoute(
     destination: string,
@@ -288,30 +375,28 @@ export class OnionUtils {
     contentTopic: string,
     routingInfo: IRoutingInfo,
     privateKeys: Record<string, string> = {},
-    ephemeral = false,
     wakuOnion?: WakuOnion
   ): {
     routeId: string;
     encoder: OnionEncoder;
-    decoder: OnionDecoder;
+    decoders: OnionDecoder[];
     wakuOnion: WakuOnion;
   } {
     const onion = wakuOnion || new WakuOnion();
     const routeId = onion.createRoute(destination, layers);
     const route = onion.getRoute(routeId)!;
 
-    const { encoder, decoder } = this.createEncoderDecoder(
+    const { encoder, decoders } = this.createEncoderDecoders(
       route,
       contentTopic,
       routingInfo,
-      privateKeys,
-      ephemeral
+      privateKeys
     );
 
     return {
       routeId,
       encoder,
-      decoder,
+      decoders,
       wakuOnion: onion,
     };
   }

@@ -4,16 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is the `waku-onion` project - a TypeScript monorepo implementing Waku onion routing functionality with a WebSocket/REST API interface. The project is structured as an npm workspace with two main packages:
+This is the `waku-onion` project - a TypeScript monorepo implementing onion routing functionality with a WebSocket/REST API interface. The project is structured as an npm workspace with three main packages:
 
-- `waku-onion`: Core library for onion routing functionality
+- `onion`: Core generic onion routing library
+- `waku-onion`: Waku-specific wrapper that re-exports the onion library
 - `waku-onion-server`: WebSocket and REST API server that exposes the library functionality
 
 ## Common Development Commands
 
 ### Building
 - `npm run build` - Build all packages
-- `npm run build --workspace=packages/waku-onion` - Build only the library
+- `npm run build --workspace=packages/onion` - Build only the core library
+- `npm run build --workspace=packages/waku-onion` - Build only the wrapper library
 - `npm run build --workspace=packages/waku-onion-server` - Build only the server
 
 ### Development
@@ -22,7 +24,8 @@ This is the `waku-onion` project - a TypeScript monorepo implementing Waku onion
 
 ### Testing
 - `npm test` - Run tests for all packages
-- `npm test --workspace=packages/waku-onion` - Run library tests only
+- `npm test --workspace=packages/onion` - Run core library tests only
+- `npm test --workspace=packages/waku-onion` - Run wrapper tests (currently just echoes message)
 - `npm test --workspace=packages/waku-onion-server` - Run server tests only
 
 ### Code Quality
@@ -38,12 +41,17 @@ This is the `waku-onion` project - a TypeScript monorepo implementing Waku onion
 ```
 waku-onion/
 ├── packages/                     # Monorepo packages
-│   ├── waku-onion/              # Core library package
+│   ├── onion/                   # Core generic onion routing library
 │   │   ├── src/
 │   │   │   ├── index.ts         # Main library exports
 │   │   │   └── index.test.ts    # Library tests
 │   │   ├── package.json         # Library package config
 │   │   └── tsconfig.json        # Library TypeScript config
+│   ├── waku-onion/              # Waku-specific wrapper package
+│   │   ├── src/
+│   │   │   └── index.ts         # Re-exports from onion package
+│   │   ├── package.json         # Wrapper package config
+│   │   └── tsconfig.json        # Wrapper TypeScript config
 │   └── waku-onion-server/       # WebSocket/REST server package
 │       ├── src/
 │       │   ├── index.ts         # Server implementation
@@ -61,11 +69,18 @@ waku-onion/
 
 ## Architecture
 
-### Library Package (`packages/waku-onion`)
-- Core `WakuOnion` class manages onion routes
+### Core Library Package (`packages/onion`)
+- Contains the core `WakuOnion` class that manages onion routes
 - Exports TypeScript interfaces for `OnionLayer` and `OnionRoute`
-- Designed for eventual npm publication
+- Generic onion routing implementation not tied to Waku
 - Uses Mocha for testing
+- Can be used independently
+
+### Wrapper Package (`packages/waku-onion`)
+- Re-exports everything from the `onion` package
+- Waku-specific wrapper for eventual npm publication
+- Maintains API compatibility while separating concerns
+- No tests (just a re-export wrapper)
 
 ### Server Package (`packages/waku-onion-server`)
 - Express.js REST API with endpoints for route management:

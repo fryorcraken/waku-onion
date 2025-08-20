@@ -20,7 +20,7 @@ This is the `waku-onion` project - a TypeScript monorepo implementing onion rout
 
 ### Development
 - `npm run dev` - Start development mode with watch for all packages
-- `npm run dev --workspace=packages/waku-onion-server` - Start server in development mode with hot-reload
+- `npm run dev --workspace=packages/waku-onion-server` - Start TCP server in development mode with hot-reload
 
 ### Testing
 - `npm test` - Run tests for all packages
@@ -83,12 +83,12 @@ waku-onion/
 - No tests (just a re-export wrapper)
 
 ### Server Package (`packages/waku-onion-server`)
-- Express.js REST API with endpoints for route management:
-  - `POST /api/routes` - Create new route
-  - `GET /api/routes/:routeId` - Get route by ID
-  - `DELETE /api/routes/:routeId` - Remove route
-- WebSocket server for real-time communication
-- Imports and uses the `waku-onion` library
+- TCP-based onion routing server with two main functions:
+  - Accept payloads over TCP and transmit via Waku onion routes
+  - Forward payloads received via onion routes to TCP clients
+- Configurable onion route setup via environment variables
+- Event-driven architecture with `wakuTransmit` and `payloadForwarded` events
+- Supports both JSON control messages and raw payload transmission
 - Runs on port 3000 by default (configurable via PORT env var)
 
 ### Development Tools
@@ -97,13 +97,26 @@ waku-onion/
 - Monorepo structure with npm workspaces
 - Hot-reload development setup with tsx and nodemon
 
-## Starting the Server
+## Starting the TCP Server
 
 ```bash
 cd packages/waku-onion-server
 npm run dev
 ```
 
-Server will be available at:
-- REST API: http://localhost:3000/api
-- WebSocket: ws://localhost:3000
+TCP server will run on port 3000 with:
+- TCP payload acceptance and onion route transmission
+- TCP payload forwarding from onion routes
+- Configurable via environment variables (see server package for details)
+
+### Environment Configuration
+
+The server can be configured via environment variables:
+- `NODE_ID` - Onion node identifier
+- `DESTINATION` - Destination node for onion routes
+- `LAYER1_NODE`, `LAYER1_KEY`, `LAYER1_PRIVATE` - First relay layer
+- `LAYER2_NODE`, `LAYER2_KEY`, `LAYER2_PRIVATE` - Second relay layer
+- `CONTENT_TOPIC` - Waku content topic
+- `PUBSUB_TOPIC` - Waku pubsub topic
+- `CLUSTER_ID`, `SHARD_ID` - Waku sharding configuration
+- `PORT` - TCP server port (default: 3000)

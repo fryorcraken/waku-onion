@@ -21,23 +21,17 @@ export interface IOnionMessage extends IMessage {
 
 /**
  * OnionEncoder implements IEncoder to wrap messages in onion routing layers
+ * Each encoder is bound to a single onion route
  */
 export class OnionEncoder implements IEncoder {
-  private wakuOnion: WakuOnion;
   private route: OnionRoute;
 
   constructor(
     public contentTopic: string,
     public ephemeral: boolean,
     public routingInfo: IRoutingInfo,
-    private routeId: string,
-    wakuOnion?: WakuOnion
+    route: OnionRoute
   ) {
-    this.wakuOnion = wakuOnion || new WakuOnion();
-    const route = this.wakuOnion.getRoute(routeId);
-    if (!route) {
-      throw new Error(`Route ${routeId} not found`);
-    }
     this.route = route;
   }
 
@@ -91,7 +85,6 @@ export class OnionEncoder implements IEncoder {
 
   private createOnionMeta(): Uint8Array {
     const meta = {
-      routeId: this.routeId,
       layerCount: this.route.layers.length,
       destination: this.route.destination,
     };
@@ -114,39 +107,31 @@ export class OnionEncoder implements IEncoder {
    * Factory function to create an OnionEncoder
    */
   static create(
-    options: EncoderOptions & { routeId: string },
-    wakuOnion?: WakuOnion
+    options: EncoderOptions & { route: OnionRoute }
   ): OnionEncoder {
     return new OnionEncoder(
       options.contentTopic,
       options.ephemeral || false,
       options.routingInfo,
-      options.routeId,
-      wakuOnion
+      options.route
     );
   }
 }
 
 /**
  * OnionDecoder implements IDecoder to unwrap onion routing layers
+ * Each decoder is bound to a single onion route
  */
 export class OnionDecoder implements IDecoder<IDecodedMessage> {
-  private wakuOnion: WakuOnion;
   private route: OnionRoute;
   private privateKeys: Map<string, string> = new Map();
 
   constructor(
     public contentTopic: string,
     public pubsubTopic: PubsubTopic,
-    private routeId: string,
-    privateKeys: Record<string, string> = {},
-    wakuOnion?: WakuOnion
+    route: OnionRoute,
+    privateKeys: Record<string, string> = {}
   ) {
-    this.wakuOnion = wakuOnion || new WakuOnion();
-    const route = this.wakuOnion.getRoute(routeId);
-    if (!route) {
-      throw new Error(`Route ${routeId} not found`);
-    }
     this.route = route;
     this.privateKeys = new Map(Object.entries(privateKeys));
   }
@@ -191,7 +176,7 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
 
       // Extract onion metadata
       const meta = this.parseOnionMeta(proto.meta);
-      if (!meta || meta.routeId !== this.routeId) {
+      if (!meta || meta.destination !== this.route.destination) {
         return undefined;
       }
 
@@ -230,7 +215,6 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
   }
 
   private parseOnionMeta(metaBytes: Uint8Array | undefined): {
-    routeId: string;
     layerCount: number;
     destination: string;
   } | null {
@@ -250,17 +234,10 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
   static create(
     contentTopic: string,
     pubsubTopic: PubsubTopic,
-    routeId: string,
-    privateKeys: Record<string, string> = {},
-    wakuOnion?: WakuOnion
+    route: OnionRoute,
+    privateKeys: Record<string, string> = {}
   ): OnionDecoder {
-    return new OnionDecoder(
-      contentTopic,
-      pubsubTopic,
-      routeId,
-      privateKeys,
-      wakuOnion
-    );
+    return new OnionDecoder(contentTopic, pubsubTopic, route, privateKeys);
   }
 }
 
@@ -269,7 +246,41 @@ export class OnionDecoder implements IDecoder<IDecodedMessage> {
  */
 export class OnionUtils {
   /**
+   * Create an encoder/decoder pair for a given onion route
+   */
+  static createEncoderDecoder(
+    route: OnionRoute,
+    contentTopic: string,
+    routingInfo: IRoutingInfo,
+    privateKeys: Record<string, string> = {},
+    ephemeral = false
+  ): {
+    encoder: OnionEncoder;
+    decoder: OnionDecoder;
+  } {
+    const encoder = OnionEncoder.create({
+      contentTopic,
+      routingInfo,
+      ephemeral,
+      route,
+    });
+
+    const decoder = OnionDecoder.create(
+      contentTopic,
+      routingInfo.pubsubTopic,
+      route,
+      privateKeys
+    );
+
+    return {
+      encoder,
+      decoder,
+    };
+  }
+
+  /**
    * Create a new onion route and return encoder/decoder pair
+   * @deprecated Use createEncoderDecoder with manually created route instead
    */
   static createRoute(
     destination: string,
@@ -287,23 +298,14 @@ export class OnionUtils {
   } {
     const onion = wakuOnion || new WakuOnion();
     const routeId = onion.createRoute(destination, layers);
+    const route = onion.getRoute(routeId)!;
 
-    const encoder = OnionEncoder.create(
-      {
-        contentTopic,
-        routingInfo,
-        ephemeral,
-        routeId,
-      },
-      onion
-    );
-
-    const decoder = OnionDecoder.create(
+    const { encoder, decoder } = this.createEncoderDecoder(
+      route,
       contentTopic,
-      routingInfo.pubsubTopic,
-      routeId,
+      routingInfo,
       privateKeys,
-      onion
+      ephemeral
     );
 
     return {

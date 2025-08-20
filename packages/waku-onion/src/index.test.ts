@@ -12,7 +12,8 @@ import type { IMessage, IRoutingInfo } from '@waku/interfaces';
 describe('OnionEncoder', () => {
   const mockRoutingInfo: IRoutingInfo = {
     pubsubTopic: 'test-topic',
-    shardInfo: { clusterId: 1, shards: [0] },
+    clusterId: 1,
+    shardId: 0,
   };
 
   const layers: OnionLayer[] = [
@@ -22,15 +23,13 @@ describe('OnionEncoder', () => {
   ];
 
   it('should create encoder with valid route', () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+    const route = { layers, destination: 'destination' };
 
     const encoder = new OnionEncoder(
       'test/content/topic',
       false,
       mockRoutingInfo,
-      routeId,
-      wakuOnion
+      route
     );
 
     assert.equal(encoder.contentTopic, 'test/content/topic');
@@ -38,30 +37,28 @@ describe('OnionEncoder', () => {
     assert.equal(encoder.pubsubTopic, 'test-topic');
   });
 
-  it('should throw error for non-existent route', () => {
-    const wakuOnion = new WakuOnion();
-
-    assert.throws(() => {
-      new OnionEncoder(
-        'test/content/topic',
-        false,
-        mockRoutingInfo,
-        'non-existent-route',
-        wakuOnion
-      );
-    }, /Route non-existent-route not found/);
-  });
-
-  it('should encode message with onion layers', async () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+  it('should work with empty route', () => {
+    const route = { layers: [], destination: 'destination' };
 
     const encoder = new OnionEncoder(
       'test/content/topic',
       false,
       mockRoutingInfo,
-      routeId,
-      wakuOnion
+      route
+    );
+
+    assert.equal(encoder.contentTopic, 'test/content/topic');
+    assert.equal(encoder.ephemeral, false);
+  });
+
+  it('should encode message with onion layers', async () => {
+    const route = { layers, destination: 'destination' };
+
+    const encoder = new OnionEncoder(
+      'test/content/topic',
+      false,
+      mockRoutingInfo,
+      route
     );
 
     const message: IMessage = {
@@ -80,18 +77,14 @@ describe('OnionEncoder', () => {
   });
 
   it('should create encoder via factory method', () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+    const route = { layers, destination: 'destination' };
 
-    const encoder = OnionEncoder.create(
-      {
-        contentTopic: 'test/content/topic',
-        routingInfo: mockRoutingInfo,
-        ephemeral: true,
-        routeId,
-      },
-      wakuOnion
-    );
+    const encoder = OnionEncoder.create({
+      contentTopic: 'test/content/topic',
+      routingInfo: mockRoutingInfo,
+      ephemeral: true,
+      route,
+    });
 
     assert.equal(encoder.contentTopic, 'test/content/topic');
     assert.equal(encoder.ephemeral, true);
@@ -112,45 +105,41 @@ describe('OnionDecoder', () => {
   };
 
   it('should create decoder with valid route', () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+    const route = { layers, destination: 'destination' };
 
     const decoder = new OnionDecoder(
       'test/content/topic',
       'test-topic',
-      routeId,
-      privateKeys,
-      wakuOnion
+      route,
+      privateKeys
     );
 
     assert.equal(decoder.contentTopic, 'test/content/topic');
     assert.equal(decoder.pubsubTopic, 'test-topic');
   });
 
-  it('should throw error for non-existent route', () => {
-    const wakuOnion = new WakuOnion();
+  it('should work with empty route', () => {
+    const route = { layers: [], destination: 'destination' };
 
-    assert.throws(() => {
-      new OnionDecoder(
-        'test/content/topic',
-        'test-topic',
-        'non-existent-route',
-        privateKeys,
-        wakuOnion
-      );
-    }, /Route non-existent-route not found/);
+    const decoder = new OnionDecoder(
+      'test/content/topic',
+      'test-topic',
+      route,
+      privateKeys
+    );
+
+    assert.equal(decoder.contentTopic, 'test/content/topic');
+    assert.equal(decoder.pubsubTopic, 'test-topic');
   });
 
   it('should create decoder via factory method', () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+    const route = { layers, destination: 'destination' };
 
     const decoder = OnionDecoder.create(
       'test/content/topic',
       'test-topic',
-      routeId,
-      privateKeys,
-      wakuOnion
+      route,
+      privateKeys
     );
 
     assert.equal(decoder.contentTopic, 'test/content/topic');
@@ -161,7 +150,8 @@ describe('OnionDecoder', () => {
 describe('OnionEncoder/OnionDecoder Integration', () => {
   const mockRoutingInfo: IRoutingInfo = {
     pubsubTopic: 'test-topic',
-    shardInfo: { clusterId: 1, shards: [0] },
+    clusterId: 1,
+    shardId: 0,
   };
 
   const layers: OnionLayer[] = [
@@ -177,23 +167,20 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
   };
 
   it('should encode and decode message successfully', async () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+    const route = { layers, destination: 'destination' };
 
     const encoder = new OnionEncoder(
       'test/content/topic',
       false,
       mockRoutingInfo,
-      routeId,
-      wakuOnion
+      route
     );
 
     const decoder = new OnionDecoder(
       'test/content/topic',
       'test-topic',
-      routeId,
-      privateKeys,
-      wakuOnion
+      route,
+      privateKeys
     );
 
     const originalMessage: IMessage = {
@@ -219,23 +206,20 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
   });
 
   it('should reject message with wrong content topic', async () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+    const route = { layers, destination: 'destination' };
 
     const encoder = new OnionEncoder(
       'test/content/topic',
       false,
       mockRoutingInfo,
-      routeId,
-      wakuOnion
+      route
     );
 
     const decoder = new OnionDecoder(
       'different/content/topic', // Different content topic
       'test-topic',
-      routeId,
-      privateKeys,
-      wakuOnion
+      route,
+      privateKeys
     );
 
     const originalMessage: IMessage = {
@@ -253,23 +237,20 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
   });
 
   it('should fail decoding without private keys', async () => {
-    const wakuOnion = new WakuOnion();
-    const routeId = wakuOnion.createRoute('destination', layers);
+    const route = { layers, destination: 'destination' };
 
     const encoder = new OnionEncoder(
       'test/content/topic',
       false,
       mockRoutingInfo,
-      routeId,
-      wakuOnion
+      route
     );
 
     const decoder = new OnionDecoder(
       'test/content/topic',
       'test-topic',
-      routeId,
-      {}, // No private keys
-      wakuOnion
+      route,
+      {} // No private keys
     );
 
     const originalMessage: IMessage = {
@@ -290,7 +271,8 @@ describe('OnionEncoder/OnionDecoder Integration', () => {
 describe('OnionUtils', () => {
   const mockRoutingInfo: IRoutingInfo = {
     pubsubTopic: 'test-topic',
-    shardInfo: { clusterId: 1, shards: [0] },
+    clusterId: 1,
+    shardId: 0,
   };
 
   const layers: OnionLayer[] = [
@@ -303,7 +285,25 @@ describe('OnionUtils', () => {
     node2: 'key2',
   };
 
-  it('should create route with encoder/decoder pair', () => {
+  it('should create encoder/decoder pair for route', () => {
+    const route = { layers, destination: 'destination' };
+    
+    const result = OnionUtils.createEncoderDecoder(
+      route,
+      'test/content/topic',
+      mockRoutingInfo,
+      privateKeys,
+      false
+    );
+
+    assert(result.encoder);
+    assert(result.decoder);
+
+    assert.equal(result.encoder.contentTopic, 'test/content/topic');
+    assert.equal(result.decoder.contentTopic, 'test/content/topic');
+  });
+
+  it('should create route with encoder/decoder pair (deprecated)', () => {
     const result = OnionUtils.createRoute(
       'destination',
       layers,
@@ -323,9 +323,10 @@ describe('OnionUtils', () => {
   });
 
   it('should create functional encoder/decoder pair', async () => {
-    const result = OnionUtils.createRoute(
-      'destination',
-      layers,
+    const route = { layers, destination: 'destination' };
+    
+    const result = OnionUtils.createEncoderDecoder(
+      route,
       'test/content/topic',
       mockRoutingInfo,
       privateKeys,

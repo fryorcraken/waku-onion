@@ -1,0 +1,40 @@
+{
+  "name": "waku-onion",
+  "version": "0.1.0",
+  "description": "Waku onion routing library",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc --build",
+    "dev": "tsc --build --watch",
+    "test": "mocha --require tsx/cjs 'src/**/*.test.ts'",
+    "test:watch": "npm run test -- --watch",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "waku",
+    "onion",
+    "routing",
+    "privacy",
+    "p2p"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@types/mocha": "^10.0.0",
+    "mocha": "^10.0.0"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

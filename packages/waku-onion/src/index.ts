@@ -11,47 +11,12 @@ import type { PubsubTopic } from '@waku/interfaces/dist/misc.js';
 
 // Re-export everything from the onion package
 export * from 'onion';
-import { WakuOnion, OnionRoute, OnionLayer } from 'onion';
+import { WakuOnion, OnionRoute, OnionLayer, OnionCrypto } from 'onion';
 
 // Onion-specific message interface
 export interface IOnionMessage extends IMessage {
   routeId: string;
   layerIndex?: number;
-}
-
-// Crypto utilities for onion routing
-export class OnionCrypto {
-  /**
-   * Encrypt payload for a specific layer
-   */
-  static async encryptLayer(
-    payload: Uint8Array,
-    publicKey: string
-  ): Promise<Uint8Array> {
-    // Simple XOR encryption for demo - replace with proper crypto
-    const keyBytes = new TextEncoder().encode(publicKey);
-    const encrypted = new Uint8Array(payload.length);
-    for (let i = 0; i < payload.length; i++) {
-      encrypted[i] = payload[i] ^ keyBytes[i % keyBytes.length];
-    }
-    return encrypted;
-  }
-
-  /**
-   * Decrypt payload for a specific layer
-   */
-  static async decryptLayer(
-    encrypted: Uint8Array,
-    privateKey: string
-  ): Promise<Uint8Array> {
-    // Simple XOR decryption for demo - replace with proper crypto
-    const keyBytes = new TextEncoder().encode(privateKey);
-    const decrypted = new Uint8Array(encrypted.length);
-    for (let i = 0; i < encrypted.length; i++) {
-      decrypted[i] = encrypted[i] ^ keyBytes[i % keyBytes.length];
-    }
-    return decrypted;
-  }
 }
 
 /**

@@ -3,34 +3,11 @@ import { strict as assert } from 'assert';
 import {
   OnionEncoder,
   OnionDecoder,
-  OnionCrypto,
   OnionUtils,
   WakuOnion,
   OnionLayer,
 } from './index.js';
 import type { IMessage, IRoutingInfo } from '@waku/interfaces';
-
-describe('OnionCrypto', () => {
-  it('should encrypt and decrypt payload', async () => {
-    const payload = new TextEncoder().encode('Hello, World!');
-    const publicKey = 'test-public-key';
-    const privateKey = 'test-public-key'; // Same for XOR demo
-
-    const encrypted = await OnionCrypto.encryptLayer(payload, publicKey);
-    const decrypted = await OnionCrypto.decryptLayer(encrypted, privateKey);
-
-    assert.deepEqual(decrypted, payload);
-  });
-
-  it('should produce different output when encrypted', async () => {
-    const payload = new TextEncoder().encode('Hello, World!');
-    const publicKey = 'test-public-key';
-
-    const encrypted = await OnionCrypto.encryptLayer(payload, publicKey);
-
-    assert.notDeepEqual(encrypted, payload);
-  });
-});
 
 describe('OnionEncoder', () => {
   const mockRoutingInfo: IRoutingInfo = {

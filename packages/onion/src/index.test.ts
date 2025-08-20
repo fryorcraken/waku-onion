@@ -1,6 +1,28 @@
 import { describe, it } from 'mocha';
 import { strict as assert } from 'assert';
-import { WakuOnion, OnionLayer } from './index.js';
+import { WakuOnion, OnionLayer, OnionCrypto } from './index.js';
+
+describe('OnionCrypto', () => {
+  it('should encrypt and decrypt payload', async () => {
+    const payload = new TextEncoder().encode('Hello, World!');
+    const publicKey = 'test-public-key';
+    const privateKey = 'test-public-key'; // Same for XOR demo
+
+    const encrypted = await OnionCrypto.encryptLayer(payload, publicKey);
+    const decrypted = await OnionCrypto.decryptLayer(encrypted, privateKey);
+
+    assert.deepEqual(decrypted, payload);
+  });
+
+  it('should produce different output when encrypted', async () => {
+    const payload = new TextEncoder().encode('Hello, World!');
+    const publicKey = 'test-public-key';
+
+    const encrypted = await OnionCrypto.encryptLayer(payload, publicKey);
+
+    assert.notDeepEqual(encrypted, payload);
+  });
+});
 
 describe('WakuOnion', () => {
   it('should create a new route', () => {

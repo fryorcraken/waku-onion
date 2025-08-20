@@ -9,7 +9,10 @@
       "Bash(npm test:*)",
       "Bash(npx eslint:*)",
       "Bash(npm run lint)",
-      "Bash(npm run format:*)"
+      "Bash(npm run format:*)",
+      "Bash(npm install:*)",
+      "WebSearch",
+      "Bash(npm run lint:*)"
     ],
     "deny": [],
     "ask": []

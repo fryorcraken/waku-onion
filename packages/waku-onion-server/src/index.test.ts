@@ -5,7 +5,7 @@ import server from './index.js';
 
 describe('Waku Onion Server', () => {
   const PORT = 3001;
-  let serverInstance: any;
+  let serverInstance: import('http').Server;
 
   before((done) => {
     serverInstance = server.listen(PORT, done);
@@ -17,15 +17,17 @@ describe('Waku Onion Server', () => {
 
   it('should handle WebSocket connections', (done) => {
     const ws = new WebSocket(`ws://localhost:${PORT}`);
-    
+
     ws.on('open', () => {
-      ws.send(JSON.stringify({
-        type: 'createRoute',
-        destination: 'test-destination',
-        layers: [{ nodeId: 'node1', publicKey: 'key1' }]
-      }));
+      ws.send(
+        JSON.stringify({
+          type: 'createRoute',
+          destination: 'test-destination',
+          layers: [{ nodeId: 'node1', publicKey: 'key1' }],
+        })
+      );
     });
-    
+
     ws.on('message', (data) => {
       const response = JSON.parse(data.toString());
       assert.equal(response.type, 'routeCreated');
@@ -37,11 +39,11 @@ describe('Waku Onion Server', () => {
 
   it('should handle invalid WebSocket messages', (done) => {
     const ws = new WebSocket(`ws://localhost:${PORT}`);
-    
+
     ws.on('open', () => {
       ws.send('invalid json');
     });
-    
+
     ws.on('message', (data) => {
       const response = JSON.parse(data.toString());
       assert.equal(response.type, 'error');

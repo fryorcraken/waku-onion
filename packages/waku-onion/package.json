@@ -20,7 +20,7 @@
   "scripts": {
     "build": "tsc --build",
     "dev": "tsc --build --watch",
-    "test": "echo 'No tests for wrapper package'",
+    "test": "mocha --require tsx/cjs 'src/**/*.test.ts'",
     "test:watch": "npm run test -- --watch",
     "clean": "rm -rf dist"
   },
